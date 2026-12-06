@@ -12,6 +12,7 @@ from agatesim._scipy import NearestIndex
 from agatesim.archetypes import Host
 from agatesim.criteria import evaluate
 from agatesim.fields import Phase
+from agatesim.geometry import densify
 from agatesim.grid import FloatArray
 from agatesim.models import ProceduralFortification, Settling
 from agatesim.volume import slicing
@@ -36,6 +37,7 @@ from agatesim.volume.solids import (
     Rotated,
     Solid,
     SphereUnion,
+    _Outline,  # pyright: ignore[reportPrivateUsage]
     make_solid,
     rotation,
 )
@@ -195,6 +197,60 @@ def test_box_distances_and_exact_section() -> None:
     assert outline is not None
     assert np.allclose(np.sort(np.abs(outline), axis=0).max(axis=0), [5, 2])
     assert len(outline) == 4
+
+
+def _spiked_outline() -> FloatArray:
+    """Concave (five lobes), with a spike along +x thinner than a raster pixel;
+    symmetric about the x axis, so also a profile to revolve."""
+    th = np.linspace(0, 2 * math.pi, 400, endpoint=False)[1:]
+    r = 10 + 3 * np.cos(5 * th)
+    ring = np.stack([r * np.cos(th), r * np.sin(th)], axis=1)
+    w = 0.002  # mm; the raster's pixel here is 0.014 mm
+    spike = np.array([[13.0, -w], [18.0, -w], [18.0, w], [13.0, w]])
+    return np.concatenate([spike, ring])
+
+
+def test_outline_inside_answers_as_the_signed_distance_does() -> None:
+    """The search-free inside test (ADR 0093) against `signed > 0`, densely within
+    8 pixels of an awkward outline, along its thin spike and across its box."""
+    v = _spiked_outline()
+    shape = _Outline(v)
+    step = shape._step  # pyright: ignore[reportPrivateUsage]
+    rng = np.random.default_rng(SEED)
+    edge = densify(shape.vertices, step / 2)
+    k = rng.integers(len(edge), size=100_000)
+    turn = rng.uniform(0, 2 * math.pi, len(k))
+    reach = 8 * step * np.sqrt(rng.uniform(0, 1, len(k)))
+    near = edge[k] + np.stack([reach * np.cos(turn), reach * np.sin(turn)], axis=1)
+    along = np.stack([rng.uniform(12.9, 18.1, 20_000), rng.uniform(-3, 3, 20_000) * step], axis=1)
+    lo, hi = v.min(axis=0) - 1, v.max(axis=0) + 1
+    p = np.concatenate([near, along, lo + (hi - lo) * rng.random((30_000, 2))])
+    want = shape.signed(p) > 0
+    assert want[100_000:120_000].sum() > 100  # the spike is resolved, not lost
+    assert np.array_equal(shape.inside(p), want)
+    # Negative control: the raster alone (no exact test near the outline) is wrong
+    # near the edge and along the spike.
+    raster = _Outline(v)
+    raster._band = np.zeros_like(raster._raster)  # pyright: ignore[reportPrivateUsage]
+    wrong = raster.inside(p) != want
+    assert wrong[:100_000].sum() > 100
+    assert wrong[100_000:120_000].sum() > 100
+
+
+def test_outline_solids_contain_as_their_level_says() -> None:
+    v = _spiked_outline()
+    solids = [
+        Prism(host=Host.SEAM, outline=v, half_height=2.0),
+        Revolution(host=Host.VOLCANIC, profile=v),
+        Rotated(inner=Revolution(host=Host.VOLCANIC, profile=v), rotation=rotation(30, 20)),
+    ]
+    rng = np.random.default_rng(SEED)
+    for s in solids:
+        lo, hi = s.bounds()
+        p = lo - 0.5 + (hi - lo + 1) * rng.random((40_000, 3))
+        want = s.level(p) > 0
+        assert 0.1 < want.mean() < 0.9, type(s).__name__
+        assert np.array_equal(s.contains(p), want), type(s).__name__
 
 
 def test_prism_distance_is_the_nearer_of_side_and_face() -> None:

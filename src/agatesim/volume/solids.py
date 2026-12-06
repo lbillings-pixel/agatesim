@@ -385,6 +385,10 @@ class _Outline:
     """A 2D polygon (counter-clockwise) with fast signed distance."""
 
     RASTER = 2048
+    # `inside` tests points exactly in pixels within this many 4-connected steps
+    # of a pixel holding a boundary sample (ADR 0093).
+    BAND_STEPS = 6
+    POLYGON_CHUNK = 4096  # points per exact polygon test (bounds its memory)
 
     def __init__(self, vertices: FloatArray) -> None:
         v = np.asarray(vertices, dtype=np.float64)
@@ -392,7 +396,8 @@ class _Outline:
         lo, hi = self.vertices.min(axis=0), self.vertices.max(axis=0)
         extent = float(np.max(hi - lo))
         # Built once: every wall-distance query uses it.
-        self._index = _scipy.NearestIndex(densify(self.vertices, extent / 4000))
+        self._samples = densify(self.vertices, extent / 4000)
+        self._index = _scipy.NearestIndex(self._samples)
         # Every boundary point is within half a spacing of a sample, so the
         # distance to the samples is within this of the distance to the outline.
         self.error_mm = extent / 8000
@@ -415,6 +420,37 @@ class _Outline:
         inside[near] = point_in_polygon(pts[near], self.vertices)
         return np.where(inside, d, -d)
 
+    def _pixels(self, pts: FloatArray) -> tuple[NDArray[np.int64], BoolArray]:
+        ij = np.rint((pts - self._lo) / self._step - 0.5).astype(np.int64)
+        return ij, np.all((ij >= 0) & (ij < self.RASTER), axis=1)
+
+    @cached_property
+    def _band(self) -> BoolArray:
+        """Pixels near the outline, where `inside` uses the exact test. `signed`
+        uses it wherever the nearest sample is within 2.5 pixel steps; such a
+        point's pixel is then at most 3 pixels from its sample's pixel in x and
+        in y, and at most 5 in the two together, so within the band (ADR 0093)."""
+        ij, _ = self._pixels(self._samples)  # the 1 % margin keeps every sample on it
+        band = np.zeros_like(self._raster)
+        band[ij[:, 1], ij[:, 0]] = True
+        return _scipy.dilate(band, self.BAND_STEPS)
+
+    def inside(self, points: FloatArray) -> BoolArray:
+        """Whether each point lies inside: the answer of `signed(points) > 0`
+        without the nearest-sample search (ADR 0093). Only a point lying exactly
+        on a boundary sample (distance 0, where `signed` gives 0) may differ."""
+        pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+        ij, ok = self._pixels(pts)
+        inside = np.zeros(len(pts), dtype=bool)
+        inside[ok] = self._raster[ij[ok, 1], ij[ok, 0]]
+        near = np.zeros(len(pts), dtype=bool)
+        near[ok] = self._band[ij[ok, 1], ij[ok, 0]]
+        idx = np.flatnonzero(near)
+        for k in range(0, len(idx), self.POLYGON_CHUNK):
+            part = idx[k : k + self.POLYGON_CHUNK]
+            inside[part] = point_in_polygon(pts[part], self.vertices)
+        return inside
+
 
 @dataclass(frozen=True, eq=False)
 class Prism(Solid):
@@ -434,7 +470,9 @@ class Prism(Solid):
         return np.minimum(self._shape.signed(p[:, :2]), self.half_height - np.abs(p[:, 2]))
 
     def contains(self, points: FloatArray) -> BoolArray:
-        return self.level(points) > 0
+        # level > 0, without the wall search (ADR 0093)
+        p = _rows(points)
+        return self._shape.inside(p[:, :2]) & (self.half_height - np.abs(p[:, 2]) > 0)
 
     def wall_distance(self, points: FloatArray) -> FloatArray:
         return np.maximum(self.level(points), 0.0)
@@ -467,7 +505,7 @@ class Revolution(Solid):
         return self._shape.signed(self._meridian(points))
 
     def contains(self, points: FloatArray) -> BoolArray:
-        return self.level(points) > 0
+        return self._shape.inside(self._meridian(points))  # level > 0 (ADR 0093)
 
     def wall_distance(self, points: FloatArray) -> FloatArray:
         return np.maximum(self.level(points), 0.0)
