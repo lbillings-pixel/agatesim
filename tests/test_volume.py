@@ -253,6 +253,30 @@ def test_outline_solids_contain_as_their_level_says() -> None:
         assert np.array_equal(s.contains(p), want), type(s).__name__
 
 
+def test_far_query_tree_finds_the_same_nearest_samples() -> None:
+    """Stick-like samples (ADR 0094): 3000 rods of 14 samples pointing in from a
+    shell. The far-query tree gives the default tree's 12 nearest samples, their
+    distances and their order, beside the rods and deep in the cavity."""
+    rng = np.random.default_rng(SEED)
+    base = rng.normal(size=(3000, 3))
+    base *= 22 / np.linalg.norm(base, axis=1)[:, None]
+    axis = -base / 22 + rng.normal(scale=0.3, size=base.shape)
+    axis /= np.linalg.norm(axis, axis=1)[:, None]
+    along = np.linspace(0, 1, 14)[None, :, None]
+    samples = (base[:, None, :] + along * axis[:, None, :]).reshape(-1, 3)
+    near = samples[rng.integers(len(samples), size=5000)] + rng.normal(scale=0.3, size=(5000, 3))
+    q = np.concatenate([near, rng.uniform(-15, 15, (5000, 3))])
+    want_d, want_i = NearestIndex(samples).query_k(q, 12)
+    got_d, got_i = NearestIndex(samples, far_queries=True).query_k(q, 12)
+    assert np.array_equal(got_i, want_i)
+    assert np.array_equal(got_d, want_d)
+    # Negative control: the comparison rejects a search that is not exact
+    # (scipy's approximate search, eps = 1).
+    tree = NearestIndex(samples)._tree  # pyright: ignore[reportPrivateUsage]
+    approx = np.asarray(tree.query(q, k=12, eps=1.0)[1])  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    assert not np.array_equal(approx, want_i)
+
+
 def test_prism_distance_is_the_nearer_of_side_and_face() -> None:
     square = np.array([[-5.0, -5], [5, -5], [5, 5], [-5, 5]])
     slab = Prism(host=Host.SEAM, outline=square, half_height=2.0)

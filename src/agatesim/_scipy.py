@@ -32,8 +32,16 @@ def nearest_distance(samples: FloatArray, points: FloatArray) -> NDArray[np.floa
 class NearestIndex:
     """A k-d tree over sample points, for repeated nearest-sample queries."""
 
-    def __init__(self, samples: FloatArray) -> None:
-        self._tree = KDTree(samples)
+    def __init__(self, samples: FloatArray, *, far_queries: bool = False) -> None:
+        """far_queries: a tree without shrunken node boxes and split at the box's
+        middle, not the median (ADR 0094). The same nearest samples, in the same
+        order except among samples at exactly equal distances, and several times
+        faster for points far from all samples. Not for samples on a lattice,
+        where equal distances are common and their order would change."""
+        if far_queries:
+            self._tree = KDTree(samples, compact_nodes=False, balanced_tree=False)
+        else:
+            self._tree = KDTree(samples)
 
     def query(self, points: FloatArray) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
         """Distance to, and index of, the nearest sample for each point."""

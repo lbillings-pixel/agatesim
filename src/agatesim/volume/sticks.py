@@ -43,11 +43,14 @@ class Sticks3:
         belongs to: a point's nearest samples name the sticks worth measuring."""
         step = max(self.radius, 1e-3)
         ab = self.b - self.a
-        counts = np.maximum(np.ceil(np.linalg.norm(ab, axis=1) / step).astype(np.int64), 1) + 1
+        # np.intp: repeat refuses int64 counts where intp is 32-bit (the browser's
+        # WebAssembly numpy); the same values everywhere (ADR 0094).
+        counts = np.maximum(np.ceil(np.linalg.norm(ab, axis=1) / step).astype(np.intp), 1) + 1
         owner = np.repeat(np.arange(len(self.a)), counts)
         frac = np.concatenate([np.linspace(0.0, 1.0, int(c)) for c in counts])
         samples = self.a[owner] + frac[:, None] * ab[owner]
-        return _scipy.NearestIndex(samples), owner
+        # Asked from all over the cavity, far from most sticks (ADR 0094).
+        return _scipy.NearestIndex(samples, far_queries=True), owner
 
     def _nearest(self, points: FloatArray) -> tuple[FloatArray, FloatArray, NDArray[np.int64]]:
         """Distance to the nearest stick's axis, how far along it (0 at the base,
