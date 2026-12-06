@@ -34,9 +34,12 @@ the search runs on one thread, those searches took about half of the slowest sto
   at most 5 in the two together, so it lies in the band, and both use the exact test.
   Outside the band both use the raster. In the band but beyond 2.5 steps, `signed` uses
   the raster and `inside` the exact test; they agree wherever the raster is right that
-  far from the outline, which `signed` already relies on. Only a point lying exactly on
-  a boundary sample may differ: there `signed` gives 0, so `level > 0` is False, while
-  the polygon test may say inside (not met in any check below).
+  far from the outline, which `signed` already assumes. Measured on the preset outlines
+  (below), the raster alone was never wrong beyond 2.0 pixel steps from the nearest
+  sample, a margin of 0.5 pixel steps; where the raster is wrong farther out, `inside`
+  gives the exact answer and `signed` does not. A point lying exactly on a boundary
+  sample may also differ: there `signed` gives 0, so `level > 0` is False, while the
+  polygon test may say inside (not met in any check below).
 
 ## Checks
 
@@ -49,14 +52,23 @@ the search runs on one thread, those searches took about half of the slowest sto
   outline, where the raster's fill reaches), so the band's width matters.
 - Test (`test_outline_solids_contain_as_their_level_says`): `Prism`, `Revolution` and a
   rotated `Revolution` on that outline; `contains` equals `level > 0` at 40,000 points each.
-- Nodule, 15 stones (all 9 prolate stones of its check sheets, 3 of them with moss;
-  2 pebbles; an irregular, a vesicle and a thunder egg as controls whose solids this does
-  not touch): the same recipe JSON and the same preview pixels as before the change. In
-  the browser (Pyodide) the two slowest gave the same recipes and pixels as natively.
+- Preset outlines (scratch probe): `vesicle-almond` (Nodule's prolates) at 45 and 70 mm,
+  `seam-slab` and `seam-wavy` at 50 mm; 1-2 million points each within 10 pixels of the
+  outline: `inside` equals `signed > 0` at every point. The raster alone was wrong at 3-4 %
+  of those points, at most 1.44 (almond), 1.86 (slab) and 2.00 (wavy) pixel steps from
+  the nearest sample.
+- Nodule, 23 stones: all 17 prolate stones of its check sheets (6 agates, 3 of them with
+  moss; 11 of the stone-type sheets), and as controls whose solids this does not touch,
+  2 pebbles (rotated ellipsoids), an irregular, 2 vesicles and a thunder egg: the same
+  recipe JSON and the same preview pixels as before the change. In the browser (Pyodide)
+  the two slowest gave the same recipes and pixels as natively.
+- Nodule's full GPU render of sheet 180 stone 6 (a prolate): the same look, backlit and
+  preview images, pixel for pixel.
 - Time, natively on one thread: Nodule sheet 103 stone 1 recipe 7.6 -> 3.2 s, build
-  118 -> 70 s; sheet 2 stone 7 recipe 6.9 -> 2.9 s, build 138 -> 84 s. In the browser:
-  sheet 103 stone 1 206 -> 116 s; sheet 2 stone 7 156 s (not timed there before). Peak
-  memory natively 512 -> 516 MB (sheet 2 stone 7); the browser's heap 701 -> 584 MB.
+  118 -> 70 s; sheet 2 stone 7 recipe 6.9 -> 2.9 s, build 138 -> 84 s. Peak memory
+  natively 512 -> 516 MB (sheet 2 stone 7). In the browser, both stones run the same way before and after
+  (fresh profile each): sheet 103 stone 1 195 -> 116 s, sheet 2 stone 7 244 -> 156 s; heap
+  606 -> 584 MB.
 
 ## Consequences
 

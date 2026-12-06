@@ -437,8 +437,10 @@ class _Outline:
 
     def inside(self, points: FloatArray) -> BoolArray:
         """Whether each point lies inside: the answer of `signed(points) > 0`
-        without the nearest-sample search (ADR 0093). Only a point lying exactly
-        on a boundary sample (distance 0, where `signed` gives 0) may differ."""
+        without the nearest-sample search (ADR 0093), wherever the raster is right
+        2.5 pixel steps or more from the outline, as `signed` assumes (its errors
+        reached 2.0 px in the checks), except exactly on a boundary sample, where
+        `signed` gives 0."""
         pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
         ij, ok = self._pixels(pts)
         inside = np.zeros(len(pts), dtype=bool)
