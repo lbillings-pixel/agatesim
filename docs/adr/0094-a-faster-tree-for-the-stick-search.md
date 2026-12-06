@@ -4,7 +4,8 @@
   s.9.1, approving agatesim speed changes that keep every seed's stone unchanged; the
   method below is Claude's choice within that; the browser fix below approved by the
   owner the same evening: "You can edit agatesim"). Built 2026-12-06 on branch
-  `far-stick-queries`, not yet pushed (pushing and moving Nodule's pin wait for the owner).
+  `far-stick-queries`; merged, pushed and Nodule's pin moved with the owner's approval
+  the same evening ("Yes to all").
 - Date: 2026-12-06
 - Builds on: [ADR 0053](0053-stick-agate-in-3d-colour-in-every-view-wider-randomize.md) (sticks in 3D),
   [ADR 0093](0093-inside-or-outside-without-the-search.md) (the previous speed change)
