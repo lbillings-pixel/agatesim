@@ -53,13 +53,22 @@ from agatesim.models.growth import (
     inclusion_growth,
     mode_stages,
 )
-from agatesim.volume.dendrites import Aggregate3, Lattice3, basin_depth, grow, local_reach
+from agatesim.volume.dendrites import (
+    Aggregate3,
+    Lattice3,
+    basin_depth,
+    bound_groups,
+    grow,
+    local_reach,
+)
 from agatesim.volume.features import FeatureLayer, wall_features
 from agatesim.volume.models import Evaluator, Setting, SmoothNoise3
 from agatesim.volume.solids import BoolArray
 
 NEAREST_SITES = 24  # sites compared per point (the nearest by straight distance)
 CHUNK = 1 << 17  # points per batch when comparing sites
+BALL_BOUND_START = 2.0  # first search bound, in median ball radii (imposed; ADR 0097)
+MIN_BOUND_MM = 1e-3  # ... and never below this (balls of no size)
 # Deepest channel stack, as a share of the last lining, for which the crystal wall's
 # chalcedony level is given over earlier stages (effective; ADR 0091: exact to 0.9 in
 # the tests, wrong from 1.0).
@@ -81,6 +90,9 @@ class Inclusion(Protocol):
     or chemical-garden tubes (agatesim.volume.gardens)."""
 
     def distance(self, points: FloatArray) -> FloatArray: ...  # negative inside
+
+    # `distance`, exact where it lies below `limit` (one per point), else maybe inf (ADR 0097)
+    def distance_below(self, points: FloatArray, limit: FloatArray) -> FloatArray: ...
 
     def order_at(self, points: FloatArray) -> FloatArray: ...  # growth order; inf outside
 
@@ -113,19 +125,32 @@ class GrowthSolid:
                 d = np.minimum(d, segment_distance(p, tube[:3], tube[3:6]) - tube[6])
         for aggregate, offset, rate in self.aggregates:
             # in growth at the wall's rate: a coat of rate x offset mm round it
-            d = np.minimum(d, aggregate.distance(p) / rate - offset)
+            if rate > 0:  # only where it can come below d (ADR 0097): elsewhere inf, d kept
+                near = aggregate.distance_below(p, (d + offset) * rate)
+            else:
+                near = aggregate.distance(p)
+            d = np.minimum(d, near / rate - offset)
         if self.centres is None or self.radii is None or not len(self.radii):
             return d
         centres, radii = self.centres, self.radii
         # Balls differ in radius, so compare the nearest few centres, not just one.
         tree = self._ball_index
         k = min(NEAREST_SITES, len(radii))
-        for lo in range(0, len(p), CHUNK):
-            q = p[lo : lo + CHUNK]
-            _, idx = tree.query_k(q, k)
-            off = q[:, None, :] - centres[idx]
-            balls = np.sqrt(np.sum(off * off, axis=2)) - radii[idx]
-            d[lo : lo + CHUNK] = np.minimum(d[lo : lo + CHUNK], balls.min(axis=1))
+        # Only centres within d + the largest radius can come below d (ADR 0097):
+        # each point searches no farther, and a ball it does not find leaves d.
+        reach = d + float(radii.max())
+        start = BALL_BOUND_START * max(float(np.median(radii)), MIN_BOUND_MM)
+        for group, upper in bound_groups(reach, start):
+            for lo in range(0, len(group), CHUNK):
+                rows = group[lo : lo + CHUNK]
+                q = p[rows]
+                dist, idx = tree.query_k(q, k, upper)
+                found = np.isfinite(dist)
+                idx = np.minimum(idx, len(radii) - 1)
+                off = q[:, None, :] - centres[idx]
+                balls = np.sqrt(np.sum(off * off, axis=2)) - radii[idx]
+                balls = np.where(found, balls, np.inf)
+                d[rows] = np.minimum(d[rows], balls.min(axis=1))
         return d
 
     def dilated(self, thickness: float) -> GrowthSolid:
@@ -937,7 +962,7 @@ def _halos(
         assert isinstance(st.aggregate, Aggregate3)
         if not len(idx):
             break
-        d, plume = st.aggregate.nearest_plume(points[idx])
+        d, plume = st.aggregate.nearest_plume(points[idx], width)
         has = (plume >= 0) & st.plumes.halo[np.maximum(plume, 0)]
         w = np.clip((width - d) / (HALO_EDGE * width), 0.0, 1.0)
         weight = np.maximum(weight, np.where(has, w, 0.0))

@@ -7,6 +7,7 @@ rest of the package stays under strict type checking.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -43,9 +44,15 @@ class NearestIndex:
         else:
             self._tree = KDTree(samples)
 
-    def query(self, points: FloatArray) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """Distance to, and index of, the nearest sample for each point."""
-        result: Any = self._tree.query(points, workers=-1)
+    def query(
+        self, points: FloatArray, upper: float = math.inf
+    ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
+        """Distance to, and index of, the nearest sample for each point. With a
+        finite `upper` (ADR 0097), a point with no sample nearer than it gets
+        distance inf and index n (the number of samples); the others get the same
+        sample and distance as without it, found far faster when most points are
+        far from every sample."""
+        result: Any = self._tree.query(points, workers=-1, distance_upper_bound=upper)
         return (
             np.asarray(result[0], dtype=np.float64),
             np.asarray(result[1], dtype=np.int64),
@@ -70,9 +77,13 @@ class NearestIndex:
             k *= 2
         return dist, index
 
-    def query_k(self, points: FloatArray, k: int) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-        """Distances to, and indices of, the k nearest samples, shaped (n, k)."""
-        result: Any = self._tree.query(points, k=k, workers=-1)
+    def query_k(
+        self, points: FloatArray, k: int, upper: float = math.inf
+    ) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
+        """Distances to, and indices of, the k nearest samples, shaped (n, k). With
+        a finite `upper` (ADR 0097), only samples nearer than it: the rest of each
+        row is distance inf and index n."""
+        result: Any = self._tree.query(points, k=k, workers=-1, distance_upper_bound=upper)
         return (
             np.asarray(result[0], dtype=np.float64).reshape(len(points), k),
             np.asarray(result[1], dtype=np.int64).reshape(len(points), k),

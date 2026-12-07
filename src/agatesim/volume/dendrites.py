@@ -16,6 +16,7 @@ previews, full runs and cuts at any resolution.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -28,6 +29,11 @@ from agatesim.grid import FloatArray
 MAX_CELLS = 4_000_000
 BALL_RADIUS = 0.8  # × cell size: neighbouring balls overlap despite the jitter
 JITTER = 0.2  # × cell size: each ball is moved by up to this, so cuts don't show the lattice
+# The bounded search (ADR 0097): first bound in cells, growth between bounds, and the
+# relative margin kept for rounding (imposed; exactness does not depend on the values).
+BOUND_START = 4.0
+BOUND_STEP = 4.0
+BOUND_MARGIN = 1e-9
 
 
 @dataclass(frozen=True)
@@ -141,6 +147,31 @@ def local_reach(
     return (reach * np.clip(ratio, 0, 1) ** contrast).astype(np.float32)
 
 
+def bound_groups(reach: FloatArray, start: float) -> list[tuple[NDArray[np.int64], float]]:
+    """Points grouped for bounded searches (ADR 0097): each point whose `reach` (how
+    far its search must see) is finite and positive joins the first bound
+    start x BOUND_STEP^k beyond its reach, with a margin for rounding; points of
+    infinite reach form an unbounded group; the rest (NaN, not positive) need no
+    search and are left out. Groups are given as (indices, bound)."""
+    if not start > 0:
+        raise ValueError(f"the first bound must be positive, not {start}")
+    reach = np.asarray(reach, dtype=np.float64)
+    groups: list[tuple[NDArray[np.int64], float]] = []
+    need = reach * (1 + BOUND_MARGIN) + BOUND_MARGIN * start
+    todo = np.isfinite(reach) & (reach > 0)
+    upper = start
+    while todo.any():
+        now = todo & (need <= upper)
+        if now.any():
+            groups.append((np.flatnonzero(now), upper))
+        todo &= ~now
+        upper *= BOUND_STEP
+    endless = np.flatnonzero(np.isposinf(reach))
+    if len(endless):
+        groups.append((endless, math.inf))
+    return groups
+
+
 _HASH = (2654435761, 2246822519, 3266489917)  # odd multipliers, one per axis
 
 
@@ -171,16 +202,26 @@ class Aggregate3:
         """Built once: every cut, voxel chunk and later stage queries it."""
         return _scipy.NearestIndex(self.centres())
 
-    def _nearest(self, points: FloatArray) -> tuple[FloatArray, NDArray[np.int64]]:
+    def _nearest(
+        self, points: FloatArray, upper: float = math.inf
+    ) -> tuple[FloatArray, NDArray[np.int64]]:
+        """Distance to, and index of, the nearest ball centre. Points with none
+        nearer than `upper` get inf and index 0 (ADR 0097: the bounded search)."""
         if not len(self.cells):
             return np.full(len(points), np.inf), np.zeros(len(points), dtype=np.int64)
-        return self._index.query(points)
+        d, idx = self._index.query(points, upper)
+        return d, np.minimum(idx, len(self.cells) - 1)
+
+    def _upper(self, reach: float) -> float:
+        """A search bound for ball centres within `reach` of a point, with a margin
+        for rounding (ADR 0097): points beyond it are surely farther."""
+        return reach * (1 + BOUND_MARGIN) + BOUND_MARGIN * BOUND_START * self.lattice.h
 
     def order_at(self, points: FloatArray) -> FloatArray:
         """Attachment order of the aggregate at each point; inf outside it."""
         if not len(self.cells):
             return np.full(len(points), np.inf)
-        d, idx = self._nearest(points)
+        d, idx = self._nearest(points, self._upper(self.radius))
         return np.where(d <= self.radius, self.order[idx], np.inf)
 
     def traced_at(self, points: FloatArray) -> tuple[FloatArray, NDArray[np.int64], FloatArray]:
@@ -192,21 +233,25 @@ class Aggregate3:
         n = len(points)
         if not len(self.cells):
             return np.full(n, np.inf), np.full(n, -1, dtype=np.int64), np.full(n, np.nan)
-        d, idx = self._nearest(points)
+        d, idx = self._nearest(points, self._upper(self.radius))
         hit = d <= self.radius
         order = np.where(hit, self.order[idx], np.inf)
         plume = np.where(hit, self.plume[idx], -1)
         along = np.where(hit, self.along[idx], np.nan)
         return order, plume, along
 
-    def nearest_plume(self, points: FloatArray) -> tuple[FloatArray, NDArray[np.int64]]:
+    def nearest_plume(
+        self, points: FloatArray, within: float = math.inf
+    ) -> tuple[FloatArray, NDArray[np.int64]]:
         """Distance from points to the aggregate's surface (negative inside), and
-        the plume of the nearest ball. Needs a traced aggregate."""
+        the plume of the nearest ball. Needs a traced aggregate. Points farther
+        than `within` from the surface may get distance inf and plume -1 (ADR 0097)."""
         assert self.plume is not None
         if not len(self.cells):
             return np.full(len(points), np.inf), np.full(len(points), -1, dtype=np.int64)
-        d, idx = self._nearest(points)
-        return d - self.radius, self.plume[idx]
+        upper = math.inf if math.isinf(within) else self._upper(within + self.radius)
+        d, idx = self._nearest(points, upper)
+        return d - self.radius, np.where(np.isfinite(d), self.plume[idx], -1)
 
     def centres(self) -> FloatArray:
         """Ball centres: cell centres moved by a fixed pseudo-random offset per
@@ -223,6 +268,19 @@ class Aggregate3:
         """Distance from points to the aggregate's surface; negative inside it."""
         d, _ = self._nearest(points)
         return d - self.radius
+
+    def distance_below(self, points: FloatArray, limit: FloatArray) -> FloatArray:
+        """`distance`, exact wherever it is below `limit` (one value per point);
+        elsewhere it may be inf instead (ADR 0097). Points far from every ball
+        cost little."""
+        out = np.full(len(points), np.inf)
+        if not len(self.cells):
+            return out
+        reach = np.asarray(limit, dtype=np.float64) + self.radius  # to a ball centre
+        for idx, upper in bound_groups(reach, BOUND_START * self.lattice.h):
+            d, _ = self._nearest(points[idx], upper)
+            out[idx] = d - self.radius
+        return out
 
 
 def grow(

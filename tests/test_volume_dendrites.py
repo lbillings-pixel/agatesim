@@ -559,3 +559,130 @@ def test_plumes_stay_within_a_share_of_the_local_depth(share: float, kept: bool)
     sim, fields, points, _ = _plume(dendrite_reach_share=share)
     wall = _wall(sim, points)
     assert _within_reach(fields, wall, 0.3 * float(np.nanmax(wall))) is kept
+
+
+def _probe_points(n: int = 20000, seed: int = 5) -> np.ndarray:
+    """Points inside and well outside the box aggregate's lattice."""
+    return np.random.default_rng(seed).uniform(-7.0, 7.0, (n, 3))
+
+
+def test_bounded_searches_match_the_full_search_where_they_matter() -> None:
+    """ADR 0097: the bounded queries give the full queries' answers wherever those
+    can matter, and inf (or no plume) elsewhere."""
+    _, agg = _box_aggregate(0.5, seed=3)
+    p = _probe_points()
+    full_d, full_i = NearestIndex(agg.centres()).query(p)  # the full search, as before
+    surface = full_d - agg.radius
+    hit = full_d <= agg.radius
+    assert hit.any()
+    assert (~hit).any()
+    order = np.where(hit, agg.order[full_i], np.inf)
+    assert np.array_equal(agg.order_at(p), order)
+    o, pl, al = agg.traced_at(p)
+    assert np.array_equal(o, order)
+    assert np.array_equal(pl, np.where(hit, agg.plume[full_i], -1))  # type: ignore[index]
+    assert np.array_equal(al, np.where(hit, agg.along[full_i], np.nan), equal_nan=True)  # type: ignore[index]
+    d, plume = agg.nearest_plume(p, 0.6)
+    near = surface < 0.6
+    assert near.any()
+    assert (~near).any()
+    assert np.array_equal(d[near], surface[near])
+    assert np.array_equal(plume[near], agg.plume[full_i][near])  # type: ignore[index]
+    assert np.all((d[~near] >= 0.6) & ((plume[~near] == -1) == np.isinf(d[~near])))
+    limit = np.random.default_rng(6).uniform(-1.0, 3.0, len(p))
+    limit[:50] = np.inf
+    limit[50:60] = np.nan
+    below = agg.distance_below(p, limit)
+    must = surface < limit
+    assert must.sum() > 100
+    assert np.array_equal(below[must], surface[must])
+    rest = ~must & ~np.isnan(limit)
+    assert np.all((below[rest] == surface[rest]) | np.isinf(below[rest]))
+    assert np.all(np.isinf(below[50:60]))
+    assert np.array_equal(below[:50], surface[:50])  # infinite limits: the full search
+
+
+def test_a_bounded_search_finds_nothing_beyond_its_bound() -> None:
+    """Negative control (ADR 0097): with a bound below every point's nearest
+    distance, the bounded search reports no sample, so a check that the bound is
+    honoured can fail."""
+    samples = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    points = np.array([[0.0, 0.0, 2.0], [5.0, 0.0, 0.0]])
+    d, i = NearestIndex(samples).query(points, upper=1.5)
+    assert np.isinf(d).all()
+    assert (i == 2).all()
+    d, i = NearestIndex(samples).query(points)
+    assert np.array_equal(d, [2.0, 4.0])
+    assert np.array_equal(i, [0, 1])
+
+
+def test_bound_groups_cover_each_searchable_point_once_with_room() -> None:
+    from agatesim.volume.dendrites import bound_groups
+
+    reach = np.array([0.5, 1.0, 3.9, 4.0, 17.0, np.inf, np.nan, 0.0, -2.0, 1e9])
+    groups = bound_groups(reach, 1.0)
+    seen = np.concatenate([g for g, _ in groups])
+    assert sorted(seen.tolist()) == [0, 1, 2, 3, 4, 5, 9]  # NaN, 0, negative: no search
+    for g, upper in groups:
+        assert np.isinf(upper) or np.all(reach[g] < upper)  # each reach inside its bound
+    with pytest.raises(ValueError, match="must be positive"):
+        bound_groups(reach, 0.0)
+
+
+def test_the_growth_solid_keeps_its_distances_with_bounded_searches() -> None:
+    """ADR 0097: the solid's distance (wall, balls of many sizes, a coated aggregate)
+    is the same, value for value, as the full searches give."""
+    from agatesim.volume.growth import NEAREST_SITES, GrowthSolid
+
+    _, agg = _box_aggregate(0.5, seed=3)
+    rng = np.random.default_rng(8)
+    centres = rng.uniform(-4.0, 4.0, (300, 3))
+    radii = rng.uniform(0.05, 0.6, 300)
+    solid = GrowthSolid(wall=0.3, centres=centres, radii=radii, aggregates=((agg, 0.1, 0.5),))
+    p = _probe_points(30000, seed=9)
+    d_wall = rng.uniform(-1.0, 6.0, len(p))
+    h = p[:, 2]
+    got = solid.distance(p, d_wall, h)
+    # The same sum by the full searches, as before ADR 0097.
+    want = np.minimum(d_wall - 0.3, h + np.inf)
+    want = np.minimum(want, agg.distance(p) / 0.5 - 0.1)
+    _, idx = NearestIndex(centres).query_k(p, NEAREST_SITES)
+    off = p[:, None, :] - centres[idx]
+    balls = np.sqrt(np.sum(off * off, axis=2)) - radii[idx]
+    want = np.minimum(want, balls.min(axis=1))
+    assert np.array_equal(got, want)
+    # Negative control: dropping the balls changes the answer, so the check can fail.
+    bare = GrowthSolid(wall=0.3, aggregates=((agg, 0.1, 0.5),)).distance(p, d_wall, h)
+    assert not np.array_equal(bare, want)
+
+
+def test_bounded_stick_searches_match_the_full_search_where_they_matter() -> None:
+    """ADR 0097 for sticks: reads within the radius, and distances below a limit,
+    equal the full search's; the solid's distance with sticks is unchanged."""
+    from agatesim.volume.growth import GrowthSolid
+    from agatesim.volume.sticks import Sticks3
+
+    rng = np.random.default_rng(11)
+    a = rng.uniform(-4.0, 4.0, (400, 3))
+    d = rng.normal(size=(400, 3))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    sticks = Sticks3(a=a, b=a + rng.uniform(0.5, 3.0, (400, 1)) * d, radius=0.15)
+    p = _probe_points(30000, seed=12)
+    full, along, which = sticks._nearest(p)  # pyright: ignore[reportPrivateUsage]
+    hit = full <= sticks.radius
+    assert hit.any()
+    assert (~hit).any()
+    assert np.array_equal(sticks.order_at(p), np.where(hit, along, np.inf))
+    assert np.array_equal(sticks.owner_at(p), np.where(hit, which, -1))
+    limit = rng.uniform(-0.5, 1.5, len(p))
+    limit[:40] = np.inf
+    limit[40:50] = np.nan
+    below = sticks.distance_below(p, limit)
+    surface = full - sticks.radius
+    must = surface < limit
+    assert must.sum() > 100
+    assert np.array_equal(below[must], surface[must])
+    assert np.all(np.isinf(below[40:50]))
+    d_wall = rng.uniform(-1.0, 6.0, len(p))
+    got = GrowthSolid(wall=0.2, aggregates=((sticks, 0.05, 1.0),)).distance(p, d_wall, p[:, 2])
+    assert np.array_equal(got, np.minimum(d_wall - 0.2, sticks.distance(p) - 0.05))

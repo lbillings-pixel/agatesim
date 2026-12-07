@@ -85,6 +85,10 @@ class Garden3:
         """Distance from points to the tubes' surface; negative inside them."""
         return self._segment_distance(points)[0] - self.radius
 
+    def distance_below(self, points: FloatArray, limit: FloatArray) -> FloatArray:
+        """`distance`, exact everywhere (the Inclusion protocol, ADR 0097)."""
+        return self.distance(points)
+
 
 def _turn_toward(direction: FloatArray, target: FloatArray, angle: float) -> FloatArray:
     """Turn a unit vector toward a unit target by `angle` (radians), not past it."""
