@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 
 from agatesim import _scipy
 from agatesim.grid import FloatArray
+from agatesim.volume.dendrites import BOUND_START, bound_groups
 from agatesim.volume.growth import GrowthSolid, place_sites
 from agatesim.volume.models import Setting
 
@@ -52,10 +53,15 @@ class Sticks3:
         # Asked from all over the cavity, far from most sticks (ADR 0094).
         return _scipy.NearestIndex(samples, far_queries=True), owner
 
-    def _nearest(self, points: FloatArray) -> tuple[FloatArray, FloatArray, NDArray[np.int64]]:
+    def _nearest(
+        self, points: FloatArray, reach: FloatArray | float | None = None
+    ) -> tuple[FloatArray, FloatArray, NDArray[np.int64]]:
         """Distance to the nearest stick's axis, how far along it (0 at the base,
         1 at the tip), and which stick. Exact for the sticks whose axis samples
-        are among a point's nearest, which include the nearest stick."""
+        are among a point's nearest, which include the nearest stick. With `reach`
+        (ADR 0097), exact where the distance is below it and maybe inf elsewhere:
+        a stick's axis lies within half a sample step of its samples, so samples
+        are sought within reach plus that half step only."""
         n = len(points)
         dist = np.full(n, np.inf)
         along = np.zeros(n)
@@ -66,34 +72,49 @@ class Sticks3:
         k = min(NEAREST_SAMPLES, len(owner))
         ab = self.b - self.a
         length2 = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
-        for lo in range(0, n, CHUNK):
-            p = points[lo : lo + CHUNK]
-            _, idx = tree.query_k(p, k)
-            cand = owner[idx]  # (m, k) stick ids, repeats allowed
-            rel = p[:, None, :] - self.a[cand]
-            seg = ab[cand]
-            t = np.clip(np.sum(rel * seg, axis=2) / length2[cand], 0.0, 1.0)
-            d = np.linalg.norm(rel - t[..., None] * seg, axis=2)
-            j = np.argmin(d, axis=1)
-            rows = np.arange(len(p))
-            dist[lo : lo + CHUNK] = d[rows, j]
-            along[lo : lo + CHUNK] = t[rows, j]
-            which[lo : lo + CHUNK] = cand[rows, j]
+        if reach is None:
+            groups = [(np.arange(n), math.inf)]
+        else:
+            step = max(self.radius, 1e-3)
+            r = np.broadcast_to(np.asarray(reach, dtype=np.float64), (n,))
+            groups = bound_groups(np.where(r > 0, r + step / 2, r), BOUND_START * step)
+        for group, upper in groups:
+            for lo in range(0, len(group), CHUNK):
+                rows = group[lo : lo + CHUNK]
+                p = points[rows]
+                sd, idx = tree.query_k(p, k, upper)
+                cand = owner[np.minimum(idx, len(owner) - 1)]  # (m, k) stick ids, repeats allowed
+                rel = p[:, None, :] - self.a[cand]
+                seg = ab[cand]
+                t = np.clip(np.sum(rel * seg, axis=2) / length2[cand], 0.0, 1.0)
+                d = np.linalg.norm(rel - t[..., None] * seg, axis=2)
+                d = np.where(np.isfinite(sd), d, np.inf)  # samples beyond the bound: none
+                j = np.argmin(d, axis=1)
+                m = np.arange(len(p))
+                dist[rows] = d[m, j]
+                along[rows] = t[m, j]
+                which[rows] = cand[m, j]
         return dist, along, which
 
     def distance(self, points: FloatArray) -> FloatArray:
         """Distance to the sticks' surface; negative inside them."""
         return self._nearest(points)[0] - self.radius
 
+    def distance_below(self, points: FloatArray, limit: FloatArray) -> FloatArray:
+        """`distance`, exact where it lies below `limit`, else maybe inf (ADR 0097)."""
+        return self._nearest(points, np.asarray(limit, dtype=np.float64) + self.radius)[0] - (
+            self.radius
+        )
+
     def order_at(self, points: FloatArray) -> FloatArray:
         """How far the tip had grown when it reached each point (0 to 1); inf
         outside the sticks."""
-        dist, along, _ = self._nearest(points)
+        dist, along, _ = self._nearest(points, self.radius)
         return np.where(dist <= self.radius, along, np.inf)
 
     def owner_at(self, points: FloatArray) -> NDArray[np.int64]:
         """Which stick each point lies in (-1 outside them)."""
-        dist, _, which = self._nearest(points)
+        dist, _, which = self._nearest(points, self.radius)
         return np.where(dist <= self.radius, which, -1)
 
 
