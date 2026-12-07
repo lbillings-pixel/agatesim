@@ -2,8 +2,9 @@
 
 - Status: accepted (owner, 2026-12-06, from Nodule: "Build it in agatesim", after
   Nodule's measurement, Nodule ADR 0024 s.9; the owner allowed the WebAssembly tool
-  downloads the same evening). Built 2026-12-06 on branch `wasm-dla-loop`; not yet
-  merged or pushed.
+  downloads the same evening). Built 2026-12-06 on branch `wasm-dla-loop` (pull
+  request 21, CI green on Linux, the module rebuilt byte for byte); merged, pushed and
+  Nodule's pin moved with the owner's approval the same night.
 - Date: 2026-12-06
 - Builds on: [ADR 0057](0057-a-reproducible-gpu-dendrite-engine.md) (the hashed
   draws), [ADR 0061](0061-a-compiled-cpu-dendrite-engine.md) (the Numba loop)
