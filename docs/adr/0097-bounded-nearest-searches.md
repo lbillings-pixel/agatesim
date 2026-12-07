@@ -71,6 +71,10 @@ balls reads as outside, and a halo fades to nothing beyond its width.
   1 stone 10 101 -> 96 s (led by the moss loop and site searches, which need every
   nearest site and are unchanged). The 24-stone sweep 287 -> 303 s, within the noise of
   the work alongside (no stone there is led by these searches).
+- In the browser (*verified*, Pyodide 314.0.8, scipy 1.18.0, headless Chrome on the
+  owner's PC; this branch bundled by Nodule's `make_zip.py`): the three slow stones gave
+  the native recipes and every pixel. Sheet 180 stone 4 217 -> 47 s (searches 186 ->
+  26 s); sheet 104 stone 4 51 -> 37 s; sheet 1 stone 10 120 -> 111 s.
 
 ## Consequences
 
