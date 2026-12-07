@@ -2,6 +2,10 @@
 
 scipy ships incomplete type information, so calls are isolated here and the
 rest of the package stays under strict type checking.
+
+scipy.integrate (which brings scipy.optimize) and scipy.sparse are imported inside the
+functions that use them: few runs need them, and in the browser (nodule's app) every
+import is paid again at each start (ADR 0098).
 """
 # pyright: basic
 
@@ -13,9 +17,7 @@ from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import ndimage, sparse, special
-from scipy.integrate import solve_ivp
-from scipy.sparse import linalg as sparse_linalg
+from scipy import ndimage, special
 from scipy.spatial import ConvexHull, KDTree
 
 from agatesim.grid import FloatArray
@@ -346,6 +348,9 @@ def solve_anisotropic(
     keep = free_row & ~to_fixed
     fixed_ids = np.flatnonzero(fixed)
     rhs[fixed_ids] = value[fixed_ids]
+    from scipy import sparse
+    from scipy.sparse import linalg as sparse_linalg
+
     matrix = sparse.coo_matrix(
         (
             np.concatenate([vv[keep], np.ones(len(fixed_ids))]),
@@ -370,6 +375,8 @@ def solve_ode(
     """Integrate dy/dt = rhs(t, y) from 0 (LSODA, which switches to a stiff method
     when needed) until t_max or until any stop function crosses zero. Returns the
     end time and a dense interpolant: times (n,) -> states (len(y0), n)."""
+    from scipy.integrate import solve_ivp
+
     for stop in stops:
         stop.terminal = True  # type: ignore[attr-defined]
     sol = solve_ivp(
