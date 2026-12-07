@@ -51,6 +51,25 @@ class NearestIndex:
             np.asarray(result[1], dtype=np.int64),
         )
 
+    def query_lowest(self, points: FloatArray) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
+        """Distance to, and index of, the nearest sample for each point; among
+        samples at exactly equal distances the lowest index wins (ADR 0095). The
+        tree's own choice among them follows its layout, which differs between
+        platforms (natively and in the browser), so only this rule is portable."""
+        n = self._tree.n
+        dist = np.empty(len(points), dtype=np.float64)
+        index = np.empty(len(points), dtype=np.int64)
+        todo, k = np.arange(len(points)), 8
+        while todo.size:  # widen k until the k-th nearest is farther than the nearest
+            result: Any = self._tree.query(points[todo], k=k, workers=-1)
+            d = np.asarray(result[0], dtype=np.float64).reshape(len(todo), k)
+            i = np.asarray(result[1], dtype=np.int64).reshape(len(todo), k)
+            dist[todo] = d[:, 0]
+            index[todo] = np.where(d == d[:, :1], i, n).min(axis=1)
+            todo = todo[np.isfinite(d[:, -1]) & (d[:, -1] == d[:, 0])]
+            k *= 2
+        return dist, index
+
     def query_k(self, points: FloatArray, k: int) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
         """Distances to, and indices of, the k nearest samples, shaped (n, k)."""
         result: Any = self._tree.query(points, k=k, workers=-1)

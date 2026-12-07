@@ -139,7 +139,9 @@ def check(q: Int8Array) -> NDArray[np.float64]:
 @functools.lru_cache(maxsize=4)
 def _node_distance(raw: bytes, shape: tuple[int, int, int]) -> NDArray[np.float64]:
     """Signed distance (cells) from each node to the wall, clamped to
-    −CLAMP_CELLS outside. Built once per drawn cavity (memoised)."""
+    −CLAMP_CELLS outside. Built once per drawn cavity (memoised). Among wall
+    crossings equally near a node, the lowest-numbered one starts the closest-point
+    step, so the browser draws the same stone (ADR 0095)."""
     lv = _level_cells(np.frombuffer(raw, dtype=np.int8).reshape(shape))
     wall, _, _ = _crossings(lv)
     coef = _scipy.spline_coefficients(lv)
@@ -149,7 +151,7 @@ def _node_distance(raw: bytes, shape: tuple[int, int, int]) -> NDArray[np.float6
     dist = np.empty(len(nodes))
     for start in range(0, len(nodes), CHUNK):
         part = nodes[start : start + CHUNK]
-        d, k = index.query(part)
+        d, k = index.query_lowest(part)  # ties: lowest index (ADR 0095)
         refine = np.flatnonzero(d < REFINE_WITHIN)
         if len(refine):
             d[refine] = _closest(coef, part[refine], wall[k[refine]], d[refine])

@@ -277,6 +277,32 @@ def test_far_query_tree_finds_the_same_nearest_samples() -> None:
     assert not np.array_equal(approx, want_i)
 
 
+def test_tied_nearest_samples_go_to_the_lowest_index() -> None:
+    """ADR 0095: samples on a lattice, shuffled; queries on the lattice and halfway
+    between, where many samples are exactly equally near (up to 30 at once at the
+    origin, so the search widens past 8 and 16). Both tree layouts give the
+    distance and the lowest-index nearest sample, as a brute-force search does."""
+    rng = np.random.default_rng(SEED)
+    g = np.arange(-5, 6)
+    samples = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1).reshape(-1, 3).astype(float)
+    samples = samples[(samples**2).sum(axis=1) >= 9]  # a hole: 30 nearest the origin
+    samples = samples[rng.permutation(len(samples))]
+    q = np.concatenate([[[0.0, 0, 0]], rng.integers(-8, 9, size=(3000, 3)) / 2.0])
+    d2 = ((q[:, None, :] - samples[None]) ** 2).sum(axis=-1)  # exact: halves
+    lowest = d2.argmin(axis=1)
+    for far in (False, True):
+        d, i = NearestIndex(samples, far_queries=far).query_lowest(q)
+        assert np.array_equal(i, lowest)
+        assert np.array_equal(d, np.sqrt(d2.min(axis=1)))
+    assert d2[0].min() == 9
+    assert (d2[0] == 9).sum() == 30
+    # Negative controls: the check rejects the highest index among ties, and the
+    # tree's own choice (plain query), which is not the lowest here.
+    highest = len(samples) - 1 - d2[:, ::-1].argmin(axis=1)
+    assert not np.array_equal(highest, lowest)
+    assert not np.array_equal(NearestIndex(samples).query(q)[1], lowest)
+
+
 def test_prism_distance_is_the_nearer_of_side_and_face() -> None:
     square = np.array([[-5.0, -5], [5, -5], [5, 5], [-5, 5]])
     slab = Prism(host=Host.SEAM, outline=square, half_height=2.0)
