@@ -23,7 +23,7 @@
     "assemblyscript": "0.27.37",
     "eslint": "10.12.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "globals": "17.13.0",
+    "globals": "17.15.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.71.2",
     "vite": "8.3.4",
