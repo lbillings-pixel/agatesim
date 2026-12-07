@@ -53,13 +53,15 @@ it, ran at about the Numba loop's one-thread speed.
 
 - The package gains a second language for this one loop, and the web project a build
   tool; Python users need neither (the built module is committed). CI rebuilds the module
-  and fails if it differs from the committed one (the build is byte-stable: two builds
-  from different folders matched).
+  and fails if it differs from the committed one (the build is byte-stable on Windows:
+  two builds from different folders matched; CI's Linux build is the cross-platform
+  check).
 - Tests (`tests/test_volume_dendrites.py`, run natively through wasmtime): the
   WebAssembly loop gives the NumPy loop's aggregate, sweep by sweep and as 64-bit cell
   numbers, on the Numba loop's six cases, a key whose low word is above 2**31, and a
   crowd that sticks by the hundred in one sweep (past the sort's short-run limit) and
-  runs out of particles; the seeds alone when nothing can stick or nothing is released;
+  runs out of particles, and gravity reversed (the cell below at a positive offset);
+  the seeds alone when nothing can stick or nothing is released;
   the engine choice. Negative control: the same loop with another key does not match.
 - Memory in the browser: the module's memory is a high-water mark, as the Python heap is
   (47.6 MB after Nodule's largest call, 8.3 million cells), plus the set-up's copies

@@ -198,7 +198,8 @@ _ARGS = ("flat", "seeds", "off", "n", "budget", "sticking", "side", "down", "key
 
 def _wasm_cases() -> list[dict[str, object]]:
     """The compiled loop's cases, a key whose low 32 bits are above 2**31 (signed
-    arguments), and a crowd that sticks by the hundred in one sweep and runs out."""
+    arguments), a crowd that sticks by the hundred in one sweep and runs out, and
+    gravity reversed."""
     cases = _cases()
     base = cases[0]
     free = int(np.count_nonzero(base["flat"])) - len(base["seeds"])  # type: ignore[arg-type]
@@ -206,10 +207,11 @@ def _wasm_cases() -> list[dict[str, object]]:
         *cases,
         {**base, "key": 0x700DFACE_DEADBEEF, "side": 0.2},
         {**base, "sticking": 1.0, "side": 1.0, "n": free // 2, "budget": free // 2},
+        {**base, "down": 40 * 40, "side": 0.05},  # gravity the other way: the cell below is +
     ]
 
 
-@pytest.mark.parametrize("case", range(8))
+@pytest.mark.parametrize("case", range(9))
 def test_the_webassembly_loop_grows_the_numpy_loops_aggregate(case: int) -> None:
     """The WebAssembly loop gives the reference loop's aggregate, sweep by sweep:
     the same groups, in order, as 64-bit cell numbers."""
