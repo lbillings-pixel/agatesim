@@ -176,6 +176,11 @@ def _sweeps(
     return live, released, sweep, groups, filled, attached
 
 
+def supports(flat: np.ndarray, off: list[int], n: int, budget: int, sweeps_allowed: int) -> bool:
+    """Every call (agatesim._dla_wasm's has limits)."""
+    return True
+
+
 def aggregate_cpu(
     flat: np.ndarray,
     seeds: np.ndarray,

@@ -68,3 +68,8 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: The committed WebAssembly DLA loop matches its source (ADR 0096)
+        run: |
+          npm run build:dla
+          git diff --exit-code -- ../src/agatesim/_dla_wasm.wasm

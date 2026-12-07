@@ -73,7 +73,9 @@
   GPU memory back after large runs (`_rd.release_gpu_memory`): each has caused
   gigabytes of waste or a crash before. A GPU path must give the CPU path's
   result (hashed draws for anything random, ADR 0057), and the compiled CPU
-  dendrite loop (`_dla_numba`) the NumPy reference loop's (ADR 0061). The
+  dendrite loop (`_dla_numba`) the NumPy reference loop's (ADR 0061), as must the
+  browser's WebAssembly loop (`_dla_wasm.ts`; rebuild with `npm --prefix web run
+  build:dla` and commit the `.wasm` after editing it; ADR 0096). The
   GPU-vs-CPU tests skip in CI (no GPU), so run them here before pushing a GPU change.
 - Procedural results are never evidence for a formation mechanism.
 - The owner's specimen photos live in `specimens/` (gitignored) and never enter

@@ -191,6 +191,88 @@ def test_numba_can_be_declined(monkeypatch: pytest.MonkeyPatch) -> None:
     assert np.array_equal(fast, reference)
 
 
+# ADR 0096: the WebAssembly loop, for Python in the browser (run natively through wasmtime).
+
+_ARGS = ("flat", "seeds", "off", "n", "budget", "sticking", "side", "down", "key", "sweeps_allowed")
+
+
+def _wasm_cases() -> list[dict[str, object]]:
+    """The compiled loop's cases, a key whose low 32 bits are above 2**31 (signed
+    arguments), and a crowd that sticks by the hundred in one sweep and runs out."""
+    cases = _cases()
+    base = cases[0]
+    free = int(np.count_nonzero(base["flat"])) - len(base["seeds"])  # type: ignore[arg-type]
+    return [
+        *cases,
+        {**base, "key": 0x700DFACE_DEADBEEF, "side": 0.2},
+        {**base, "sticking": 1.0, "side": 1.0, "n": free // 2, "budget": free // 2},
+    ]
+
+
+@pytest.mark.parametrize("case", range(8))
+def test_the_webassembly_loop_grows_the_numpy_loops_aggregate(case: int) -> None:
+    """The WebAssembly loop gives the reference loop's aggregate, sweep by sweep:
+    the same groups, in order, as 64-bit cell numbers."""
+    from agatesim import _dla_wasm
+
+    kwargs = _wasm_cases()[case]
+    args = tuple(kwargs[k] for k in _ARGS)
+    reference = _dla._aggregate_cpu(*args)  # type: ignore[arg-type]
+    wasm = _dla_wasm.aggregate_cpu(*args)  # type: ignore[arg-type]
+    assert len(reference) > 2
+    assert len(wasm) == len(reference)
+    for a, b in zip(wasm, reference, strict=True):
+        assert a.dtype == np.int64
+        assert np.array_equal(a, b)
+    if case == 7:  # the crowd: groups past the sort's short-run limit, and no particle left
+        assert max(len(c) for c in wasm[1:]) >= 32
+        end = _dla_wasm.loop_state()
+        assert end["live"] == 0
+        assert end["sweeps"] < kwargs["sweeps_allowed"]  # type: ignore[operator]
+
+
+def test_a_different_key_grows_a_different_aggregate() -> None:
+    """Negative control for the comparison above: the WebAssembly loop with another
+    key does not match the reference."""
+    from agatesim import _dla_wasm
+
+    kwargs = _wasm_cases()[0]
+    reference = _dla._aggregate_cpu(*(kwargs[k] for k in _ARGS))  # type: ignore[arg-type]
+    other = _dla_wasm.aggregate_cpu(*({**kwargs, "key": 12346}[k] for k in _ARGS))  # type: ignore[arg-type]
+    same = len(other) == len(reference) and all(
+        np.array_equal(a, b) for a, b in zip(other, reference, strict=True)
+    )
+    assert not same
+
+
+def test_the_webassembly_loop_returns_the_seeds_alone_without_room() -> None:
+    from agatesim import _dla_wasm
+
+    kwargs = {**_cases()[0], "sticking": 0.0, "side": 0.0, "sweeps_allowed": 50}
+    result = _dla_wasm.aggregate_cpu(*(kwargs[k] for k in _ARGS))  # type: ignore[arg-type]
+    assert len(result) == 1
+    assert np.array_equal(result[0], kwargs["seeds"])  # type: ignore[arg-type]
+    kwargs = {**_cases()[0], "budget": 0}  # no particle released at all
+    result = _dla_wasm.aggregate_cpu(*(kwargs[k] for k in _ARGS))  # type: ignore[arg-type]
+    assert len(result) == 1
+
+
+def test_the_browser_takes_the_webassembly_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In Pyodide (sys.platform 'emscripten') the WebAssembly loop is the compiled
+    engine, whatever AGATESIM_NUMBA says, unless AGATESIM_WASM=0; it declines
+    lattices without six neighbours."""
+    from agatesim import _dla_wasm
+
+    monkeypatch.setattr(_dla.sys, "platform", "emscripten")
+    monkeypatch.setenv("AGATESIM_NUMBA", "0")
+    assert _dla.compiled_engine() is _dla_wasm
+    monkeypatch.setenv("AGATESIM_WASM", "0")
+    assert _dla.compiled_engine() is None
+    kwargs = _cases()[0]
+    assert _dla_wasm.supports(kwargs["flat"], kwargs["off"], 10, 10, 10)  # type: ignore[arg-type]
+    assert not _dla_wasm.supports(kwargs["flat"], [1, -1, 40, -40], 10, 10, 10)  # type: ignore[arg-type]
+
+
 # ADR 0079: each plume traced, tilted plumes, colour per plume and halos.
 
 

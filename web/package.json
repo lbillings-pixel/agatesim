@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:dla": "asc ../src/agatesim/_dla_wasm.ts -O3 --runtime stub --noAssert --use abort= -o ../src/agatesim/_dla_wasm.wasm"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -19,6 +20,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
+    "assemblyscript": "0.27.37",
     "eslint": "10.12.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.13.0",

@@ -12,8 +12,8 @@ integer arithmetic runs on the CPU and the GPU, so a run gives the same
 aggregate on either, as the H2 solver's results agree.
 
 On the CPU the loop runs compiled (agatesim._dla_numba, ADR 0061, about ten
-times faster); the NumPy loop here is the reference it must match, and the
-fallback without Numba.
+times faster; in the browser agatesim._dla_wasm, ADR 0096); the NumPy loop here
+is the reference both must match, and the fallback without either.
 """
 # pyright: basic
 
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from typing import Any
 
 import numpy as np
@@ -116,15 +117,22 @@ def aggregate(
     if xp is not np and hasattr(xp, "ElementwiseKernel") and n >= GPU_MIN_PARTICLES:
         return _aggregate_gpu(xp, *args)
     compiled = compiled_engine()
-    if compiled is not None:
+    if compiled is not None and compiled.supports(flat, off, n, budget, sweeps_allowed):
         return compiled.aggregate_cpu(*args)
     return _aggregate_cpu(*args)
 
 
 def compiled_engine() -> Any:
-    """The compiled CPU loop (agatesim._dla_numba, ADR 0061), unless
-    AGATESIM_NUMBA=0 or Numba can't be loaded; then the NumPy loop below, which
-    stays as the reference."""
+    """The compiled CPU loop: in Python in the browser (Pyodide), the WebAssembly
+    loop (agatesim._dla_wasm, ADR 0096) unless AGATESIM_WASM=0; elsewhere the
+    Numba loop (agatesim._dla_numba, ADR 0061) unless AGATESIM_NUMBA=0 or Numba
+    can't be loaded. Otherwise the NumPy loop below, which stays as the reference."""
+    if sys.platform == "emscripten":
+        if os.environ.get("AGATESIM_WASM") == "0":
+            return None
+        from agatesim import _dla_wasm
+
+        return _dla_wasm
     if os.environ.get("AGATESIM_NUMBA") == "0":
         return None
     try:
