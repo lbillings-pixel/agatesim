@@ -1,10 +1,10 @@
 # 95. Equally near wall points go to the lowest index
 
-- Status: accepted (owner, 2026-12-06 late night, from Nodule: a one-time approval to
-  build this rule in `_node_distance`'s wall search, after Nodule's stand-in test,
-  Nodule ADR 0024 s.9.1). Built 2026-12-07 on branch `node-distance-tie-rule`; push,
-  merge and Nodule's pin move each wait for the owner.
-- Date: 2026-12-07
+- Status: accepted (owner, 2026-12-06, from Nodule: a one-time approval to build this
+  rule in `_node_distance`'s wall search, after Nodule's stand-in test, Nodule ADR 0024
+  s.9.1). Built 2026-12-06 on branch `node-distance-tie-rule`; merged, pushed and
+  Nodule's pin moved with the owner's approval the same evening ("Yes to all").
+- Date: 2026-12-06
 - Builds on: [ADR 0093](0093-inside-or-outside-without-the-search.md),
   [ADR 0094](0094-a-faster-tree-for-the-stick-search.md) (the same nearest-sample index)
 - Spec: Nodule's ADR 0024 s.9.1 (stones drawn in the browser must match the desktop)
