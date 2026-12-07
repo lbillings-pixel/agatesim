@@ -83,12 +83,18 @@ class Sticks3:
                 rows = group[lo : lo + CHUNK]
                 p = points[rows]
                 sd, idx = tree.query_k(p, k, upper)
-                cand = owner[np.minimum(idx, len(owner) - 1)]  # (m, k) stick ids, repeats allowed
+                found = np.isfinite(sd)  # a prefix of each row: samples within the bound
+                some = np.flatnonzero(found[:, 0])  # rows with none keep dist inf
+                if not len(some):
+                    continue
+                kk = int(found.sum(axis=1).max())
+                rows, p, found = rows[some], p[some], found[some, :kk]
+                cand = owner[np.minimum(idx[some, :kk], len(owner) - 1)]  # (m, kk) stick ids
                 rel = p[:, None, :] - self.a[cand]
                 seg = ab[cand]
                 t = np.clip(np.sum(rel * seg, axis=2) / length2[cand], 0.0, 1.0)
                 d = np.linalg.norm(rel - t[..., None] * seg, axis=2)
-                d = np.where(np.isfinite(sd), d, np.inf)  # samples beyond the bound: none
+                d = np.where(found, d, np.inf)  # samples beyond the bound: none
                 j = np.argmin(d, axis=1)
                 m = np.arange(len(p))
                 dist[rows] = d[m, j]
