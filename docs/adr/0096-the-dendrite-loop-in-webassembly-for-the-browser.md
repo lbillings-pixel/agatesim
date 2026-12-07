@@ -66,5 +66,11 @@ it, ran at about the Numba loop's one-thread speed.
   during a call.
 - The run-time estimate (`estimate.py`) still assumes the NumPy loop wherever Numba is
   missing, so it would overstate the browser's time; Nodule does not use it.
-- Native results are unchanged (the engine is chosen only in Pyodide). Nodule checks the
-  browser's stones against the desktop's before moving its pin.
+- Native results are unchanged (the engine is chosen only in Pyodide).
+- Checked in the browser before Nodule's pin moves (2026-12-06 night, Nodule's harness
+  bundling this branch): the four saved calls through this module's own glue gave the
+  saved results (*verified* by hash), 1.9-8.9 s; three whole moss stones (Nodule agate
+  sheet 105 stone 8, sheet 104 stone 6, sheet 1 stone 10, whose loop runs while its face
+  is drawn) gave the same recipes and every pixel of their earlier browser runs
+  (*verified*), 99 -> 41 s, 84 -> 29 s and 166 -> 120 s, with the WebAssembly loop timed
+  as the one that ran.
