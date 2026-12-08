@@ -202,6 +202,21 @@ class Aggregate3:
         """Built once: every cut, voxel chunk and later stage queries it."""
         return _scipy.NearestIndex(self.centres())
 
+    @cached_property
+    def _far_index(self) -> _scipy.NearestIndex:
+        """A second tree, for the searches that read only a distance (ADR 0100): the
+        far-query layout (ADR 0094), much faster for points far from every ball. Its
+        distances are the default tree's exactly; only which of several equally near
+        balls it names can differ, so `order_at`, `traced_at` and `nearest_plume`,
+        which read the ball, keep `_index`."""
+        return _scipy.NearestIndex(self.centres(), far_queries=True)
+
+    def _distance_to_centre(self, points: FloatArray, upper: float = math.inf) -> FloatArray:
+        """Distance to the nearest ball centre (the far-query tree; inf past `upper`)."""
+        if not len(self.cells):
+            return np.full(len(points), np.inf)
+        return self._far_index.query(points, upper)[0]
+
     def _nearest(
         self, points: FloatArray, upper: float = math.inf
     ) -> tuple[FloatArray, NDArray[np.int64]]:
@@ -266,8 +281,7 @@ class Aggregate3:
 
     def distance(self, points: FloatArray) -> FloatArray:
         """Distance from points to the aggregate's surface; negative inside it."""
-        d, _ = self._nearest(points)
-        return d - self.radius
+        return self._distance_to_centre(points) - self.radius
 
     def distance_below(self, points: FloatArray, limit: FloatArray) -> FloatArray:
         """`distance`, exact wherever it is below `limit` (one value per point);
@@ -278,8 +292,7 @@ class Aggregate3:
             return out
         reach = np.asarray(limit, dtype=np.float64) + self.radius  # to a ball centre
         for idx, upper in bound_groups(reach, BOUND_START * self.lattice.h):
-            d, _ = self._nearest(points[idx], upper)
-            out[idx] = d - self.radius
+            out[idx] = self._distance_to_centre(points[idx], upper) - self.radius
         return out
 
 

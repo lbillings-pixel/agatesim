@@ -55,4 +55,5 @@ far-query tree on all of them at once changed 6 of 23 Nodule stones. In those tr
   there) and the moss's nearest-ball searches, `Aggregate3._index` (about 15-17 s on
   sheet 1 stone 2 and sheet 68 stone 3). Those also use only distances on their
   hottest path (`distance_below`), but the same tree also serves `order_at` and
-  `traced_at`, which read the index; that change is left to the owner.
+  `traced_at`, which read the index; that change is left to the owner (taken up in
+  ADR 0100: a second tree for the distance-only calls).
