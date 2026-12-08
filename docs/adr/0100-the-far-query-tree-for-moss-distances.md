@@ -47,7 +47,7 @@ they could answer differently, and the stone would change.
   bound. Negative control: scipy's approximate search (eps = 1) gives different
   distances, so the comparison can fail.
 - Nodule, the same 45 stones as ADR 0099 (sheets 103 and 102 whole, 4 each of sheets 1,
-  68 and 180, 6 thunder-egg and 3 fragment stones), made with the pinned agatesim and with
+  68 and 180, 6 stone-type and 3 fragment stones), made with the pinned agatesim and with
   this branch (ADR 0099 and this change together, the branch's own code, not a patch):
   45 of 45 the same recipe, pictures, masks and summary.
 - Time, natively, one thread, each run alone (2026-12-08; pinned once,
