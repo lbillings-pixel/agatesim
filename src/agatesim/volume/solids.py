@@ -397,7 +397,10 @@ class _Outline:
         extent = float(np.max(hi - lo))
         # Built once: every wall-distance query uses it.
         self._samples = densify(self.vertices, extent / 4000)
-        self._index = _scipy.NearestIndex(self._samples)
+        # The far-query tree (ADR 0094): `signed` uses only the distance to the
+        # nearest sample, never which sample, so it gives the same answers even where
+        # samples tie, and is several times faster deep in the cavity (ADR 0099).
+        self._index = _scipy.NearestIndex(self._samples, far_queries=True)
         # Every boundary point is within half a spacing of a sample, so the
         # distance to the samples is within this of the distance to the outline.
         self.error_mm = extent / 8000
