@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import math
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from agatesim import _dla, _rd
 from agatesim._scipy import NearestIndex
 from agatesim.criteria import evaluate
 from agatesim.fields import Fields, Phase
+from agatesim.grid import FloatArray
 from agatesim.models.growth import InclusionGrowth, ProceduralGrowth
 from agatesim.volume.config import SliceConfig, load_volume_preset
 from agatesim.volume.dendrites import Aggregate3, Lattice3, basin_depth, grow, local_reach
@@ -686,3 +688,28 @@ def test_bounded_stick_searches_match_the_full_search_where_they_matter() -> Non
     d_wall = rng.uniform(-1.0, 6.0, len(p))
     got = GrowthSolid(wall=0.2, aggregates=((sticks, 0.05, 1.0),)).distance(p, d_wall, p[:, 2])
     assert np.array_equal(got, np.minimum(d_wall - 0.2, sticks.distance(p) - 0.05))
+
+
+def test_the_moss_distance_tree_gives_the_default_distances_even_at_ties() -> None:
+    """ADR 0100: `distance` and `distance_below` search a far-query tree; their
+    distances are the default tree's exactly, on an aggregate and on samples on a
+    lattice queried on a lattice, where several samples are often equally near."""
+    _, agg = _box_aggregate(0.5, seed=3)
+    p = _probe_points()
+    want = NearestIndex(agg.centres()).query(p)[0] - agg.radius
+    assert np.array_equal(agg.distance(p), want)
+    assert np.array_equal(agg.distance_below(p, np.full(len(p), np.inf)), want)
+    g = np.arange(0.0, 4.0, 0.5)
+    samples = np.stack(np.meshgrid(g, g, g), -1).reshape(-1, 3)
+    q = np.arange(-1.0, 5.0, 0.25)
+    points = np.stack(np.meshgrid(q, q, q), -1).reshape(-1, 3)
+    default, far = NearestIndex(samples), NearestIndex(samples, far_queries=True)
+    two = default.query_k(points, 2)[0]
+    assert (two[:, 0] == two[:, 1]).sum() > 1000  # many exact ties
+    for upper in (math.inf, 0.3, 1.0):
+        assert np.array_equal(far.query(points, upper)[0], default.query(points, upper)[0])
+    # Negative control: the comparison rejects a search that is not exact (scipy's
+    # approximate search, eps = 1).
+    tree = NearestIndex(agg.centres())._tree  # pyright: ignore[reportPrivateUsage]
+    approx: FloatArray = np.asarray(tree.query(p, eps=1.0)[0], dtype=np.float64)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    assert not np.array_equal(approx - agg.radius, want)

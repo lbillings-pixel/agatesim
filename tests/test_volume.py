@@ -237,6 +237,35 @@ def test_outline_inside_answers_as_the_signed_distance_does() -> None:
     assert wrong[100_000:120_000].sum() > 100
 
 
+def test_outline_distance_is_the_default_trees_even_at_ties() -> None:
+    """ADR 0099: the outline's far-query tree gives the default tree's distances,
+    exactly, near the spiked outline, across its box and deep inside; and on a square
+    queried on a lattice, where several samples are often exactly equally near."""
+    rng = np.random.default_rng(SEED)
+    spiked = _spiked_outline()
+    lo, hi = spiked.min(axis=0) - 1, spiked.max(axis=0) + 1
+    square = np.array([[0.0, 0], [8, 0], [8, 8], [0, 8]])
+    g = np.arange(-2.0, 10.25, 0.25)
+    cases = [
+        (spiked, lo + (hi - lo) * rng.random((50_000, 2))),
+        (square, np.stack(np.meshgrid(g, g), -1).reshape(-1, 2)),
+    ]
+    for v, p in cases:
+        shape = _Outline(v)
+        default = NearestIndex(shape._samples)  # pyright: ignore[reportPrivateUsage]
+        d = np.abs(shape.signed(p))
+        want = default.query(p)[0]
+        assert np.array_equal(d, want)
+        # Negative control: the comparison rejects a search that is not exact
+        # (scipy's approximate search, eps = 1).
+        tree = default._tree  # pyright: ignore[reportPrivateUsage]
+        approx: FloatArray = np.asarray(tree.query(p, eps=1.0)[0], dtype=np.float64)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        assert not np.array_equal(approx, want)
+    s = _Outline(square)._samples  # pyright: ignore[reportPrivateUsage]
+    d2 = ((np.array([[4.0, 4.0]])[:, None] - s[None]) ** 2).sum(-1)[0]
+    assert (d2 == d2.min()).sum() >= 4  # the centre is a tie among several samples
+
+
 def test_outline_solids_contain_as_their_level_says() -> None:
     v = _spiked_outline()
     solids = [
